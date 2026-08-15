@@ -1,0 +1,226 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>汉字基本笔画互动学习</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Noto+Sans+SC:wght@400;700&display=swap');
+        *{
+            font-family:"Noto Sans SC",sans-serif;
+        }
+        body{
+            background:linear-gradient(135deg,#fff6cc,#e0f7fa);
+        }
+        .canvas-wrap{
+            touch-action:none;
+        }
+        .btn{
+            transition:0.2s;
+        }
+        .btn:active{
+            transform:scale(0.95);
+        }
+    </style>
+</head>
+<body class="min-h-screen p-4">
+    <div class="max-w-xl mx-auto">
+        <h1 class="text-[clamp(1.5rem,5vw,2.2rem)] font-bold text-center text-rose-500 mb-4">✏️ 汉字笔画小游戏</h1>
+        <div class="bg-white rounded-3xl shadow-lg p-5">
+            <!--文字信息区-->
+            <div class="text-center mb-4">
+                <div id="strokeName" class="text-3xl font-bold text-sky-600"></div>
+                <div id="pinyin" class="text-xl text-orange-500 mt-1"></div>
+                <div id="malay" class="text-lg text-emerald-600 mt-1"></div>
+            </div>
+            <!--画布-->
+            <div class="canvas-wrap border-4 border-dashed border-sky-300 rounded-2xl mx-auto w-[320px] h-[320px] bg-amber-50 overflow-hidden relative">
+                <canvas id="guideCanvas" width="320" height="320" class="absolute top-0 left-0"></canvas>
+                <canvas id="drawCanvas" width="320" height="320" class="absolute top-0 left-0"></canvas>
+            </div>
+            <!--按钮-->
+            <div class="flex gap-3 justify-center mt-5 flex-wrap">
+                <button onclick="prevStroke()" class="btn bg-sky-400 hover:bg-sky-500 text-white px-5 py-2 rounded-full font-bold">⬅上一个</button>
+                <button onclick="playAnimation()" class="btn bg-orange-400 hover:bg-orange-500 text-white px-5 py-2 rounded-full font-bold">▶示范动画</button>
+                <button onclick="clearCanvas()" class="btn bg-rose-400 hover:bg-rose-500 text-white px-5 py-2 rounded-full font-bold">🗑清空</button>
+                <button onclick="nextStroke()" class="btn bg-sky-400 hover:bg-sky-500 text-white px-5 py-2 rounded-full font-bold">下一个➡</button>
+            </div>
+            <div class="text-center mt-4 text-gray-500">第 <span id="currentIdx">1</span> / 32 个笔画</div>
+        </div>
+    </div>
+
+<script>
+//32笔画 名称｜拼音｜马来文｜关键点路径(归一化0‑1)
+const strokes=[
+    {name:"横",pinyin:"héng",malay:"garis mengufuk",path:[[0.2,0.5],[0.8,0.5]]},
+    {name:"竖",pinyin:"shù",malay:"garis menegak",path:[[0.5,0.2],[0.5,0.8]]},
+    {name:"撇",pinyin:"piě",malay:"garis condong kiri atas ke bawah",path:[[0.5,0.2],[0.25,0.75]]},
+    {name:"捺",pinyin:"nà",malay:"garis condong kanan atas ke bawah",path:[[0.5,0.25],[0.78,0.78]]},
+    {name:"点",pinyin:"diǎn",malay:"titik",path:[[0.5,0.4],[0.53,0.46]]},
+    {name:"提",pinyin:"tí",malay:"garis condong naik",path:[[0.25,0.7],[0.6,0.4]]},
+    {name:"竖钩",pinyin:"shù gōu",malay:"garis menegak dengan cangkuk",path:[[0.5,0.2],[0.5,0.75],[0.58,0.75]]},
+    {name:"弯钩",pinyin:"wān gōu",malay:"garis melengkung cangkuk",path:[[0.4,0.22],[0.45,0.65],[0.56,0.72],[0.6,0.65]]},
+    {name:"斜钩",pinyin:"xié gōu",malay:"cangkuk condong",path:[[0.22,0.3],[0.52,0.72],[0.64,0.62]]},
+    {name:"卧钩",pinyin:"wò gōu",malay:"cangkuk baring",path:[[0.25,0.58],[0.42,0.68],[0.62,0.66],[0.7,0.54]]},
+    {name:"竖弯",pinyin:"shù wān",malay:"garis menegak melengkung",path:[[0.42,0.22],[0.42,0.62],[0.62,0.64]]},
+    {name:"竖弯钩",pinyin:"shù wān gōu",malay:"menegak lengkung cangkuk",path:[[0.42,0.2],[0.42,0.62],[0.62,0.64],[0.64,0.52]]},
+    {name:"横钩",pinyin:"héng gōu",malay:"garis mengufuk cangkuk",path:[[0.2,0.42],[0.68,0.42],[0.6,0.52]]},
+    {name:"横折",pinyin:"héng zhé",malay:"garis mengufuk patah",path:[[0.2,0.38],[0.68,0.38],[0.68,0.72]]},
+    {name:"横撇",pinyin:"héng piě",malay:"mengufuk ke condong kiri",path:[[0.2,0.38],[0.66,0.38],[0.42,0.64]]},
+    {name:"横折钩",pinyin:"héng zhé gōu",malay:"mengufuk‑patah cangkuk",path:[[0.18,0.36],[0.68,0.36],[0.68,0.74],[0.58,0.74]]},
+    {name:"横折提",pinyin:"héng zhé tí",malay:"mengufuk‑patah condong naik",path:[[0.2,0.36],[0.68,0.36],[0.68,0.62],[0.42,0.72]]},
+    {name:"竖折",pinyin:"shù zhé",malay:"menegak patah mengufuk",path:[[0.4,0.2],[0.4,0.68],[0.72,0.68]]},
+    {name:"竖折折",pinyin:"shù zhé zhé",malay:"menegak dua kali patah",path:[[0.32,0.2],[0.32,0.52],[0.62,0.52],[0.62,0.74]]},
+    {name:"竖折折钩",pinyin:"shù zhé zhé gōu",malay:"menegak dua patah cangkuk",path:[[0.3,0.2],[0.3,0.5],[0.6,0.5],[0.6,0.72],[0.5,0.72]]},
+    {name:"撇点",pinyin:"piě diǎn",malay:"condong kiri kemudian titik",path:[[0.3,0.22],[0.18,0.52],[0.42,0.68]]},
+    {name:"撇折",pinyin:"piě zhé",malay:"condong kiri patah mengufuk",path:[[0.28,0.24],[0.16,0.5],[0.5,0.5]]},
+    {name:"横斜钩",pinyin:"héng xié gōu",malay:"mengufuk‑cangkuk condong",path:[[0.2,0.36],[0.64,0.36],[0.7,0.68],[0.56,0.72]]},
+    {name:"横折弯",pinyin:"héng zhé wān",malay:"mengufuk patah melengkung",path:[[0.2,0.38],[0.66,0.38],[0.66,0.64],[0.44,0.68]]},
+    {name:"横折弯钩",pinyin:"héng zhé wān gōu",malay:"mengufuk‑patah‑lengkung‑cangkuk",path:[[0.18,0.36],[0.66,0.36],[0.66,0.64],[0.46,0.68],[0.42,0.52]]},
+    {name:"横折折",pinyin:"héng zhé zhé",malay:"mengufuk dua kali patah",path:[[0.2,0.38],[0.64,0.38],[0.64,0.58],[0.34,0.58]]},
+    {name:"横折折撇",pinyin:"héng zhé zhé piě",malay:"mengufuk dua patah condong kiri",path:[[0.16,0.34],[0.62,0.34],[0.62,0.56],[0.32,0.72]]},
+    {name:"竖提",pinyin:"shù tí",malay:"menegak condong naik",path:[[0.44,0.22],[0.44,0.66],[0.64,0.72]]},
+    {name:"弯钩(子)",pinyin:"wān gōu zǐ",malay:"cangkuk lengkung kecil",path:[[0.38,0.3],[0.44,0.66],[0.58,0.64]]},
+    {name:"小撇",pinyin:"xiǎo piě",malay:"garis condong pendek kiri",path:[[0.52,0.38],[0.38,0.54]]},
+    {name:"小捺",pinyin:"xiǎo nà",malay:"garis condong pendek kanan",path:[[0.48,0.38],[0.64,0.54]]},
+    {name:"短横",pinyin:"duǎn héng",malay:"garis mengufuk pendek",path:[[0.32,0.5],[0.62,0.5]]}
+];
+
+let current=0;
+const W=320,H=320;
+const guideCanvas=document.getElementById('guideCanvas');
+const drawCanvas=document.getElementById('drawCanvas');
+const gCtx=guideCanvas.getContext('2d');
+const dCtx=drawCanvas.getContext('2d');
+
+//手写变量
+let drawing=false;
+let lastX,lastY;
+
+//初始化画布
+dCtx.lineCap="round";
+dCtx.lineJoin="round";
+dCtx.lineWidth=12;
+dCtx.strokeStyle="#3b82f6";
+
+//鼠标触屏事件
+function getPos(e){
+    const rect=drawCanvas.getBoundingClientRect();
+    let clientX,clientY;
+    if(e.touches){
+        clientX=e.touches[0].clientX;
+        clientY=e.touches[0].clientY;
+    }else{
+        clientX=e.clientX;
+        clientY=e.clientY;
+    }
+    return {
+        x:(clientX-rect.left)*(W/rect.width),
+        y:(clientY-rect.top)*(H/rect.height)
+    }
+}
+drawCanvas.addEventListener('mousedown',e=>{drawing=true;const p=getPos(e);lastX=p.x;lastY=p.y;});
+drawCanvas.addEventListener('mousemove',e=>{if(!drawing)return;const p=getPos(e);drawLine(lastX,lastY,p.x,p.y);lastX=p.x;lastY=p.y;});
+drawCanvas.addEventListener('mouseup',()=>drawing=false);
+drawCanvas.addEventListener('mouseleave',()=>drawing=false);
+
+drawCanvas.addEventListener('touchstart',e=>{e.preventDefault();drawing=true;const p=getPos(e);lastX=p.x;lastY=p.y;})
+drawCanvas.addEventListener('touchmove',e=>{e.preventDefault();if(!drawing)return;const p=getPos(e);drawLine(lastX,lastY,p.x,p.y);lastX=p.x;lastY=p.y;})
+drawCanvas.addEventListener('touchend',()=>drawing=false);
+
+function drawLine(x1,y1,x2,y2){
+    dCtx.beginPath();
+    dCtx.moveTo(x1,y1);
+    dCtx.lineTo(x2,y2);
+    dCtx.stroke();
+}
+
+//清空手写画布
+function clearCanvas(){
+    dCtx.clearRect(0,0,W,H);
+}
+
+//更新文字
+function updateUI(){
+    const s=strokes[current];
+    document.getElementById('strokeName').innerText=s.name;
+    document.getElementById('pinyin').innerText=`拼音：${s.pinyin}`;
+    document.getElementById('malay').innerText=`Bahasa Melayu：${s.malay}`;
+    document.getElementById('currentIdx').innerText=current+1;
+    drawGuideStatic();
+    clearCanvas();
+}
+
+//绘制静态底版笔画（浅灰色）
+function drawGuideStatic(){
+    gCtx.clearRect(0,0,W,H);
+    const s=strokes[current];
+    gCtx.beginPath();
+    gCtx.strokeStyle="#cccccc";
+    gCtx.lineWidth=14;
+    gCtx.lineCap="round";
+    s.path.forEach((pt,i)=>{
+        const x=pt[0]*W;
+        const y=pt[1]*H;
+        i===0?gCtx.moveTo(x,y):gCtx.lineTo(x,y);
+    })
+    gCtx.stroke();
+}
+
+//播放箭头动画
+async function playAnimation(){
+    const s=strokes[current];
+    gCtx.clearRect(0,0,W,H);
+    gCtx.lineCap="round";
+    gCtx.lineWidth=14;
+    gCtx.strokeStyle="#ff9800";
+    const step=25;
+    for(let i=0;i<s.path.length-1;i++){
+        const p1=s.path[i],p2=s.path[i+1];
+        const x1=p1[0]*W,y1=p1[1]*H;
+        const x2=p2[0]*W,y2=p2[1]*H;
+        for(let t=0;t<=1;t+=1/step){
+            const x=x1+(x2-x1)*t;
+            const y=y1+(y2-y1)*t;
+            if(t===0)gCtx.moveTo(x,y);
+            else gCtx.lineTo(x,y);
+            gCtx.stroke();
+            await sleep(20);
+        }
+        drawArrow(x2,y2,(x2-x1),(y2-y1));
+    }
+    setTimeout(drawGuideStatic,600);
+}
+function drawArrow(x,y,dx,dy){
+    const size=12;
+    const angle=Math.atan2(dy,dx);
+    gCtx.save();
+    gCtx.translate(x,y);
+    gCtx.rotate(angle);
+    gCtx.fillStyle="#ff5722";
+    gCtx.beginPath();
+    gCtx.moveTo(0,0);
+    gCtx.lineTo(-size,-size/2);
+    gCtx.lineTo(-size,size/2);
+    gCtx.closePath();
+    gCtx.fill();
+    gCtx.restore();
+}
+function sleep(ms){
+    return new Promise(r=>setTimeout(r,ms));
+}
+
+function nextStroke(){
+    current=(current+1)%strokes.length;
+    updateUI();
+}
+function prevStroke(){
+    current=(current-1+strokes.length)%strokes.length;
+    updateUI();
+}
+
+updateUI();
+</script>
+</body>
+</html>
